@@ -1,0 +1,11 @@
+{
+  "title": "Handoff Prompt",
+  "placeholder": "Type the text to paste with Super + Shift + V…",
+  "hint": "Ctrl+Enter to save · Esc to cancel",
+  "cancel": "Cancel",
+  "save": "Save",
+  "chars": {
+    "one": "%1 char",
+    "other": "%1 chars"
+  }
+}

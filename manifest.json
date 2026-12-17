@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "le-dawg.handoff-prompt",
+  "name": "Handoff Prompt",
+  "version": "1.0.0",
+  "author": "le-dawg",
+  "license": "MIT",
+  "description": "Paste a saved handoff prompt at the cursor and edit it in a minimalist overlay",
+  "kinds": ["overlay"],
+  "keepLoaded": true,
+  "entryPoints": {
+    "overlay": "HandoffPrompt.qml"
+  }
+}

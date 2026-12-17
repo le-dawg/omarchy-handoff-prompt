@@ -5,9 +5,8 @@
   "version": "1.1.0",
   "author": "le-dawg",
   "license": "MIT",
-  "homepage": "https://github.com/le-dawg/omarchy-handoff-prompt",
   "repository": "https://github.com/le-dawg/omarchy-handoff-prompt",
-  "description": "Multi-slot prompt vault and instant cursor injector with clipboard preservation and template tokens for Omarchy",
+  "description": "Minimalist Omarchy shell overlay to edit a saved handoff prompt and paste it at the cursor without losing your clipboard",
   "kinds": ["overlay"],
   "keepLoaded": true,
   "entryPoints": {

@@ -2,7 +2,8 @@
 set -euo pipefail
 
 # Opt-in helper to add Handoff Prompt shortcuts to ~/.config/hypr/bindings.lua.
-# Never runs automatically on plugin install; creates a timestamped backup first.
+# Never runs automatically on plugin install; creates a timestamped backup and rolls
+# back automatically if Hyprland reports any configuration errors.
 
 BINDINGS_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/bindings.lua"
 ASSUME_YES=0
@@ -20,9 +21,20 @@ if [[ ! -f $BINDINGS_FILE ]]; then
   exit 1
 fi
 
-if grep -qF 'le-dawg.handoff-prompt' "$BINDINGS_FILE"; then
-  echo "Handoff Prompt bindings are already present in $BINDINGS_FILE."
+has_paste=0
+has_edit=0
+grep -qE 'paste\.sh' "$BINDINGS_FILE" && has_paste=1
+grep -qE 'panel\s*=\s*"le-dawg\.handoff-prompt"' "$BINDINGS_FILE" && has_edit=1
+
+if (( has_paste == 1 && has_edit == 1 )); then
+  echo "Both Handoff Prompt bindings are already present in $BINDINGS_FILE."
   exit 0
+fi
+
+if grep -qE 'SUPER \+ SHIFT \+ V|SUPER \+ ALT \+ V' "$BINDINGS_FILE"; then
+  echo "Warning: $BINDINGS_FILE already references SUPER + SHIFT + V or SUPER + ALT + V." >&2
+  echo "Add or rebind manually using o.rebind(...) to avoid overriding an existing binding." >&2
+  exit 1
 fi
 
 if (( ASSUME_YES == 0 )); then
@@ -38,19 +50,25 @@ backup="${BINDINGS_FILE}.bak.$(date +%s)"
 cp "$BINDINGS_FILE" "$backup"
 echo "Backed up $BINDINGS_FILE to $backup"
 
-cat >>"$BINDINGS_FILE" <<'EOF'
-
--- Handoff prompt: paste saved text at cursor, or edit it in an overlay.
-o.bind("SUPER + SHIFT + V", "Paste handoff prompt", (os.getenv("HOME") or "") .. "/.config/omarchy/plugins/le-dawg.handoff-prompt/paste.sh")
-o.bind("SUPER + ALT + V", "Edit handoff prompt", { panel = "le-dawg.handoff-prompt" })
-EOF
+{
+  echo ""
+  echo "-- Handoff prompt: paste saved text at cursor, or edit it in an overlay."
+  if (( has_paste == 0 )); then
+    echo 'o.bind("SUPER + SHIFT + V", "Paste handoff prompt", (os.getenv("HOME") or "") .. "/.config/omarchy/plugins/le-dawg.handoff-prompt/paste.sh")'
+  fi
+  if (( has_edit == 0 )); then
+    echo 'o.bind("SUPER + ALT + V", "Edit handoff prompt", { panel = "le-dawg.handoff-prompt" })'
+  fi
+} >>"$BINDINGS_FILE"
 
 if command -v hyprctl >/dev/null 2>&1; then
   hyprctl reload >/dev/null
   errors=$(hyprctl configerrors || true)
   if [[ -n $errors ]]; then
-    echo "Hyprland config errors detected:" >&2
+    echo "Hyprland config errors detected; restoring $backup:" >&2
     echo "$errors" >&2
+    cp "$backup" "$BINDINGS_FILE"
+    hyprctl reload >/dev/null || true
     exit 1
   fi
 fi

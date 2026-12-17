@@ -8,26 +8,55 @@ fail() {
   exit 1
 }
 
-echo "[1/6] Checking manifest.json and i18n/*.json..."
-jq -e '.schemaVersion == 1 and (.id | length > 0) and (.name | length > 0) and (.version | length > 0) and (.kinds | index("overlay") != null) and (.entryPoints.overlay == "HandoffPrompt.qml")' \
-  "$ROOT_DIR/manifest.json" >/dev/null || fail "manifest.json schema check failed"
+echo "[1/7] Validating manifest schema (Omarchy plugin contract)..."
+python3 - <<PY
+import json, pathlib, re, sys
 
-for f in "$ROOT_DIR"/i18n/*.json "$ROOT_DIR/defaults/prompts.json"; do
+root = pathlib.Path("$ROOT_DIR")
+manifest_path = root / "manifest.json"
+m = json.loads(manifest_path.read_text(encoding="utf-8"))
+if m.get("schemaVersion") != 1:
+    sys.exit("FAIL: schemaVersion must be 1")
+for field in ("id", "name", "version", "kinds", "entryPoints"):
+    if field not in m:
+        sys.exit(f"FAIL: missing field {field}")
+pid = m["id"]
+if not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]*$", pid) or ".." in pid or pid.startswith("omarchy."):
+    sys.exit(f"FAIL: invalid id {pid}")
+if not isinstance(m["kinds"], list) or not m["kinds"]:
+    sys.exit("FAIL: kinds must be non-empty list")
+ep = m["entryPoints"]
+if not isinstance(ep, dict):
+    sys.exit("FAIL: entryPoints must be object")
+for k, v in ep.items():
+    if not isinstance(v, str) or not v or v.startswith("/") or ".." in v or "\n" in v:
+        sys.exit(f"FAIL: unsafe entryPoint {k}: {v}")
+    if not (root / v).is_file():
+        sys.exit(f"FAIL: missing entryPoint file {v}")
+kind_map = {"bar": "bar", "bar-widget": "barWidget", "menu": "menu", "overlay": "overlay", "panel": "panel", "service": "service"}
+for k in m["kinds"]:
+    if k in kind_map and kind_map[k] not in ep:
+        sys.exit(f"FAIL: kind {k} missing entryPoints.{kind_map[k]}")
+print("Manifest schema contract passed.")
+PY
+
+echo "[2/7] Checking i18n/*.json and default-prompt.txt..."
+[[ -s "$ROOT_DIR/default-prompt.txt" ]] || fail "default-prompt.txt missing or empty"
+for f in "$ROOT_DIR"/i18n/*.json; do
   jq -e . "$f" >/dev/null || fail "Invalid JSON: $f"
 done
 
-# Ensure every locale has every key from en.json.
 en_keys=$(jq -r 'keys_unsorted[]' "$ROOT_DIR/i18n/en.json" | sort)
 for f in "$ROOT_DIR"/i18n/*.json; do
   keys=$(jq -r 'keys_unsorted[]' "$f" | sort)
   [[ "$keys" == "$en_keys" ]] || fail "Key mismatch in $f vs en.json"
 done
 
-echo "[2/6] Checking for symlinks..."
+echo "[3/7] Checking for symlinks..."
 link=$(find "$ROOT_DIR" -name .git -prune -o -type l -print -quit)
 [[ -z $link ]] || fail "Symlink not allowed: $link"
 
-echo "[3/6] Checking bash syntax..."
+echo "[4/7] Checking bash syntax & shellcheck..."
 for sh in "$ROOT_DIR/paste.sh" "$ROOT_DIR/scripts/bind-keys.sh" "$ROOT_DIR/tests/test-plugin.sh"; do
   bash -n "$sh" || fail "bash -n failed on $sh"
 done
@@ -35,66 +64,99 @@ if command -v shellcheck >/dev/null 2>&1; then
   shellcheck "$ROOT_DIR/paste.sh" "$ROOT_DIR/scripts/bind-keys.sh" "$ROOT_DIR/tests/test-plugin.sh"
 fi
 
-echo "[4/6] Running static QML safety audit..."
+echo "[5/7] Running comment-aware QML safety audit..."
 python3 - <<PY
 import pathlib, re, sys
 
-qml = pathlib.Path("$ROOT_DIR/HandoffPrompt.qml").read_text(encoding="utf-8")
-if re.search(r'\beval\s*\(', qml):
+raw = pathlib.Path("$ROOT_DIR/HandoffPrompt.qml").read_text(encoding="utf-8")
+stripped = re.sub(r'//[^\n]*', '', raw)
+stripped = re.sub(r'/\*.*?\*/', '', stripped, flags=re.S)
+if re.search(r'\beval\s*\(', stripped):
     sys.exit("FAIL: eval() found in HandoffPrompt.qml")
 
-# Verify every Text { ... } sets textFormat: Text.PlainText and TextEdit { ... } sets textFormat: TextEdit.PlainText.
-for kind, expected in [("Text", "Text.PlainText"), ("TextEdit", "TextEdit.PlainText")]:
-    for m in re.finditer(rf'\b{kind}\s*\{{', qml):
-        start = m.end()
+def scan_blocks(text, kind, expected):
+    pattern = re.compile(rf'(?<![A-Za-z0-9_.]){kind}\s*\{{')
+    for m in pattern.finditer(text):
+        pos = m.end()
         depth = 1
-        pos = start
-        while pos < len(qml) and depth > 0:
-            if qml[pos] == '{':
-                depth += 1
-            elif qml[pos] == '}':
-                depth -= 1
+        in_str = None
+        esc = False
+        while pos < len(text) and depth > 0:
+            ch = text[pos]
+            if in_str:
+                if esc:
+                    esc = False
+                elif ch == '\\\\':
+                    esc = True
+                elif ch == in_str:
+                    in_str = None
+            else:
+                if ch in ('"', "'"):
+                    in_str = ch
+                elif ch == '{':
+                    depth += 1
+                elif ch == '}':
+                    depth -= 1
             pos += 1
-        block = qml[start:pos]
+        block = text[m.end():pos-1]
         if f"textFormat: {expected}" not in block:
             sys.exit(f"FAIL: {kind} block missing 'textFormat: {expected}'")
+
+scan_blocks(stripped, "Text", "Text.PlainText")
+scan_blocks(stripped, "TextEdit", "TextEdit.PlainText")
 print("QML safety checks passed.")
 PY
 
-echo "[5/6] Testing paste.sh template expansion & edge cases with mocked Wayland clipboard..."
+echo "[6/7] Testing paste.sh behavior & edge cases with mocked Wayland clipboard..."
 tmp_home=$(mktemp -d)
 tmp_bin=$(mktemp -d)
-tmp_repo=$(mktemp -d)
-trap 'rm -rf "$tmp_home" "$tmp_bin" "$tmp_repo"' EXIT
-
-git -C "$tmp_repo" init -q
-git -C "$tmp_repo" checkout -q -b feat/viral-test
+trap 'rm -rf "$tmp_home" "$tmp_bin"' EXIT
 
 cat >"$tmp_bin/wl-copy" <<'EOF'
 #!/bin/bash
 set -euo pipefail
 state="${MOCK_CLIP_FILE:?}"
+mime_file="${MOCK_CLIP_MIME_FILE:?}"
 if [[ ${1:-} == "--clear" ]]; then
-  rm -f "$state"
+  rm -f "$state" "$mime_file"
   exit 0
 fi
+mime="text/plain;charset=utf-8"
+while (( $# > 0 )); do
+  case "$1" in
+    --type) mime="$2"; shift 2 ;;
+    --) shift; break ;;
+    *) shift ;;
+  esac
+done
+printf '%s\n' "$mime" > "$mime_file"
 cat > "$state"
 EOF
 cat >"$tmp_bin/wl-paste" <<'EOF'
 #!/bin/bash
 set -euo pipefail
 state="${MOCK_CLIP_FILE:?}"
+mime_file="${MOCK_CLIP_MIME_FILE:?}"
 if [[ ${1:-} == "--list-types" ]]; then
-  [[ -f $state ]] && printf 'text/plain;charset=utf-8\n'
+  [[ -f $mime_file ]] && cat "$mime_file"
   exit 0
 fi
 [[ -f $state ]] || exit 1
+if [[ ${MOCK_STALL_PASTE:-0} == "1" ]]; then
+  printf 'stale'
+  exit 0
+fi
 cat "$state"
 EOF
 cat >"$tmp_bin/hyprctl" <<'EOF'
 #!/bin/bash
+if [[ ${MOCK_HYPR_FAIL:-0} == "1" ]]; then
+  echo "Invalid dispatcher"
+  exit 0
+fi
 if [[ ${1:-} == "dispatch" && ${2:-} == "o.universal_paste" ]]; then
   cat "${MOCK_CLIP_FILE:?}" > "${MOCK_PASTED_FILE:?}"
+  echo "ok"
   exit 0
 fi
 exit 1
@@ -102,48 +164,63 @@ EOF
 chmod +x "$tmp_bin/wl-copy" "$tmp_bin/wl-paste" "$tmp_bin/hyprctl"
 
 export MOCK_CLIP_FILE="$tmp_home/clip.bin"
+export MOCK_CLIP_MIME_FILE="$tmp_home/clip.mime"
 export MOCK_PASTED_FILE="$tmp_home/pasted.bin"
 mkdir -p "$tmp_home/.config/omarchy"
 
-# Case A: Paste with {{branch}}, {{cwd}}, {{clipboard}}, leading '--', and verify clipboard restore.
+# Case A: Verbatim paste (literal {{date}} and leading '--' stay untouched) + text clipboard restore.
 printf 'prior-user-clip' > "$MOCK_CLIP_FILE"
-cat > "$tmp_home/.config/omarchy/handoff-prompts.json" <<'EOF'
-{
-  "version": 1,
-  "activeId": "s1",
-  "slots": [
-    {"id": "s1", "name": "One", "text": "--leading-dashes {{branch}} {{cwd}} [{{clipboard}}]"},
-    {"id": "s2", "name": "Two", "text": "Slot two body"}
-  ]
-}
-EOF
+printf 'text/plain;charset=utf-8\n' > "$MOCK_CLIP_MIME_FILE"
+printf '%s' '--leading-dashes literal {{date}} prompt' > "$tmp_home/.config/omarchy/handoff-prompt.txt"
 
-PATH="$tmp_bin:$PATH" XDG_CONFIG_HOME="$tmp_home/.config" HANDOFF_PROMPT_CWD="$tmp_repo" \
+PATH="$tmp_bin:$PATH" XDG_CONFIG_HOME="$tmp_home/.config" HANDOFF_RESTORE_DELAY="0.01" \
   "$ROOT_DIR/paste.sh"
 
-expected="--leading-dashes feat/viral-test $tmp_repo [prior-user-clip]"
-actual=$(cat "$MOCK_PASTED_FILE")
-[[ "$actual" == "$expected" ]] || fail "Template expansion mismatch: got '$actual', expected '$expected'"
+[[ "$(cat "$MOCK_PASTED_FILE")" == "--leading-dashes literal {{date}} prompt" ]] || fail "Case A verbatim paste mismatch"
+[[ "$(cat "$MOCK_CLIP_FILE")" == "prior-user-clip" ]] || fail "Case A clipboard not restored"
 
-restored=$(cat "$MOCK_CLIP_FILE")
-[[ "$restored" == "prior-user-clip" ]] || fail "Clipboard was not restored: got '$restored'"
+# Case B: Binary image/png clipboard snapshot & restore.
+printf '\x89PNG\r\n\x1a\nFAKEPNG' > "$MOCK_CLIP_FILE"
+printf 'image/png\n' > "$MOCK_CLIP_MIME_FILE"
+PATH="$tmp_bin:$PATH" XDG_CONFIG_HOME="$tmp_home/.config" HANDOFF_RESTORE_DELAY="0.01" \
+  "$ROOT_DIR/paste.sh"
+[[ "$(cat "$MOCK_CLIP_MIME_FILE")" == "image/png" ]] || fail "Case B binary MIME not restored"
+cmp -s <(printf '\x89PNG\r\n\x1a\nFAKEPNG') "$MOCK_CLIP_FILE" || fail "Case B binary bytes corrupted"
 
-# Case B: --slot 2 --copy-only selects slot 2 cleanly.
-PATH="$tmp_bin:$PATH" XDG_CONFIG_HOME="$tmp_home/.config" HANDOFF_PROMPT_CWD="$tmp_repo" \
-  "$ROOT_DIR/paste.sh" --slot 2 --copy-only
-slot2=$(cat "$MOCK_CLIP_FILE")
-[[ "$slot2" == "Slot two body" ]] || fail "--slot 2 mismatch: got '$slot2'"
+# Case C: --no-restore leaves prompt in clipboard.
+PATH="$tmp_bin:$PATH" XDG_CONFIG_HOME="$tmp_home/.config" "$ROOT_DIR/paste.sh" --no-restore
+[[ "$(cat "$MOCK_CLIP_FILE")" == "--leading-dashes literal {{date}} prompt" ]] || fail "Case C --no-restore failed"
 
-# Case C: Empty prompt exits non-zero and preserves existing clipboard.
-printf 'keep-me' > "$MOCK_CLIP_FILE"
-printf '   \n' > "$tmp_home/.config/omarchy/handoff-prompt.txt"
-rm -f "$tmp_home/.config/omarchy/handoff-prompts.json"
-if PATH="$tmp_bin:$PATH" XDG_CONFIG_HOME="$tmp_home/.config" "$ROOT_DIR/paste.sh" 2>/dev/null; then
-  fail "Expected empty prompt to exit non-zero"
+# Case D: Fallback to default-prompt.txt when user file does not exist (--copy-only).
+rm -f "$tmp_home/.config/omarchy/handoff-prompt.txt"
+PATH="$tmp_bin:$PATH" XDG_CONFIG_HOME="$tmp_home/.config" "$ROOT_DIR/paste.sh" --copy-only
+cmp -s "$ROOT_DIR/default-prompt.txt" "$MOCK_CLIP_FILE" || fail "Case D default-prompt.txt fallback mismatch"
+
+# Case E: Hyprland stdout 'Invalid dispatcher' with exit 0 must fail cleanly.
+if MOCK_HYPR_FAIL=1 PATH="$tmp_bin:$PATH" XDG_CONFIG_HOME="$tmp_home/.config" "$ROOT_DIR/paste.sh" 2>/dev/null; then
+  fail "Case E expected hyprctl stdout error to fail"
 fi
-[[ "$(cat "$MOCK_CLIP_FILE")" == "keep-me" ]] || fail "Empty prompt clobbered clipboard"
 
-echo "[6/6] Running omarchy plugin validate (if available)..."
+# Case F: Clipboard polling timeout (ready == 0) must fail cleanly.
+if MOCK_STALL_PASTE=1 PATH="$tmp_bin:$PATH" XDG_CONFIG_HOME="$tmp_home/.config" "$ROOT_DIR/paste.sh" 2>/dev/null; then
+  fail "Case F expected polling failure to exit non-zero"
+fi
+
+# Case G: Empty prompt exits non-zero and preserves existing clipboard.
+printf 'keep-me' > "$MOCK_CLIP_FILE"
+printf 'text/plain\n' > "$MOCK_CLIP_MIME_FILE"
+printf '   \n' > "$tmp_home/.config/omarchy/handoff-prompt.txt"
+if PATH="$tmp_bin:$PATH" XDG_CONFIG_HOME="$tmp_home/.config" "$ROOT_DIR/paste.sh" 2>/dev/null; then
+  fail "Case G expected empty prompt to fail"
+fi
+[[ "$(cat "$MOCK_CLIP_FILE")" == "keep-me" ]] || fail "Case G clobbered clipboard"
+
+# Case H: Missing dependency check.
+if PATH="/bin" XDG_CONFIG_HOME="$tmp_home/.config" "$ROOT_DIR/paste.sh" --copy-only 2>/dev/null; then
+  fail "Case H expected missing wl-copy to fail"
+fi
+
+echo "[7/7] Running omarchy plugin validate (if available)..."
 if command -v omarchy >/dev/null 2>&1; then
   omarchy plugin validate "$ROOT_DIR" || fail "omarchy plugin validate failed"
 fi

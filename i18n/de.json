@@ -1,17 +1,9 @@
 {
   "title": "Handoff Prompt",
-  "unsaved": "Ungespeichert",
-  "placeholder": "Prompt eingeben, der mit Super + Shift + V eingefügt wird…",
-  "hint": "Strg+Enter speichern · Alt+1–9 Slots · Esc",
-  "discardHint": "Ungespeicherte Änderungen — Esc erneut zum Verwerfen, Strg+Enter zum Speichern",
-  "tokensLabel": "Einfügen:",
-  "newSlot": "Slot %1",
-  "addSlotTooltip": "Prompt-Slot hinzufügen",
-  "removeSlotTooltip": "Aktiven Slot entfernen",
+  "placeholder": "Text eingeben, der mit Super + Shift + V eingefügt wird…",
+  "hint": "Strg+Enter speichern · Esc abbrechen",
   "cancel": "Abbrechen",
   "save": "Speichern",
-  "saveAndPaste": "Speichern & Einfügen",
-  "stats": "~%1 Tok · %2",
   "chars": {
     "one": "%1 Zeichen",
     "other": "%1 Zeichen"

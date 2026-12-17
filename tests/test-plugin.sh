@@ -161,11 +161,16 @@ if [[ ${1:-} == "dispatch" && ${2:-} == "o.universal_paste" ]]; then
 fi
 exit 1
 EOF
-chmod +x "$tmp_bin/wl-copy" "$tmp_bin/wl-paste" "$tmp_bin/hyprctl"
+cat >"$tmp_bin/omarchy-notification-send" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$*" >> "${MOCK_NOTIFY_LOG:?}"
+EOF
+chmod +x "$tmp_bin/wl-copy" "$tmp_bin/wl-paste" "$tmp_bin/hyprctl" "$tmp_bin/omarchy-notification-send"
 
 export MOCK_CLIP_FILE="$tmp_home/clip.bin"
 export MOCK_CLIP_MIME_FILE="$tmp_home/clip.mime"
 export MOCK_PASTED_FILE="$tmp_home/pasted.bin"
+export MOCK_NOTIFY_LOG="$tmp_home/notify.log"
 mkdir -p "$tmp_home/.config/omarchy"
 
 # Case A: Verbatim paste (literal {{date}} and leading '--' stay untouched) + text clipboard restore.

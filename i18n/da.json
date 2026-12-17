@@ -1,0 +1,19 @@
+{
+  "title": "Handoff Prompt",
+  "unsaved": "Ikke gemt",
+  "placeholder": "Skriv prompten der skal indsættes med Super + Shift + V…",
+  "hint": "Ctrl+Enter gem · Alt+1–9 pladser · Esc",
+  "discardHint": "Ikke-gemte ændringer — tryk Esc igen for at kassere, Ctrl+Enter for at gemme",
+  "tokensLabel": "Indsæt:",
+  "newSlot": "Plads %1",
+  "addSlotTooltip": "Tilføj promptplads",
+  "removeSlotTooltip": "Fjern aktiv plads",
+  "cancel": "Annuller",
+  "save": "Gem",
+  "saveAndPaste": "Gem & indsæt",
+  "stats": "~%1 tok · %2",
+  "chars": {
+    "one": "%1 tegn",
+    "other": "%1 tegn"
+  }
+}

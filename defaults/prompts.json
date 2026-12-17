@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "activeId": "handoff",
+  "slots": [
+    {
+      "id": "handoff",
+      "name": "Handoff",
+      "text": "Create a complete, MECE handoff prompt for a fresh agent session continuing this task ({{cwd}} on branch {{branch}}). Include:\n1. Verified facts, file paths, and exact symbol names\n2. Decisions made and why (plus rejected alternatives)\n3. Current state of tests/builds and any open blockers\n4. Exact next steps to finish cleanly"
+    },
+    {
+      "id": "review",
+      "name": "Review",
+      "text": "Perform a strict, adversarial code review of the current changes on branch {{branch}} ({{cwd}}). Focus on correctness, edge cases, security, race conditions, and unnecessary complexity. Cite exact files and lines."
+    },
+    {
+      "id": "debug",
+      "name": "Debug",
+      "text": "Investigate the failure in {{cwd}} (branch {{branch}}) using root-cause-first debugging. Do not guess fixes — reproduce the failure, isolate the exact cause with evidence, and propose the minimal verified fix."
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "title": "Handoff Prompt",
+  "unsaved": "Sin guardar",
+  "placeholder": "Escribe el prompt para pegar con Super + Shift + V…",
+  "hint": "Ctrl+Enter guardar · Alt+1–9 ranuras · Esc",
+  "discardHint": "Cambios sin guardar — pulsa Esc otra vez para descartar, Ctrl+Enter para guardar",
+  "tokensLabel": "Insertar:",
+  "newSlot": "Ranura %1",
+  "addSlotTooltip": "Añadir ranura de prompt",
+  "removeSlotTooltip": "Eliminar ranura activa",
+  "cancel": "Cancelar",
+  "save": "Guardar",
+  "saveAndPaste": "Guardar y pegar",
+  "stats": "~%1 tok · %2",
+  "chars": {
+    "one": "%1 carácter",
+    "other": "%1 caracteres"
+  }
+}

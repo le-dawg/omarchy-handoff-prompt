@@ -1,9 +1,17 @@
 {
   "title": "Handoff Prompt",
-  "placeholder": "Type the text to paste with Super + Shift + V…",
-  "hint": "Ctrl+Enter to save · Esc to cancel",
+  "unsaved": "Unsaved",
+  "placeholder": "Type the prompt to inject with Super + Shift + V…",
+  "hint": "Ctrl+Enter save · Alt+1–9 slots · Esc close",
+  "discardHint": "Unsaved edits — press Esc again to discard, Ctrl+Enter to save",
+  "tokensLabel": "Insert:",
+  "newSlot": "Slot %1",
+  "addSlotTooltip": "Add prompt slot",
+  "removeSlotTooltip": "Remove active slot",
   "cancel": "Cancel",
   "save": "Save",
+  "saveAndPaste": "Save & Paste",
+  "stats": "~%1 tok · %2",
   "chars": {
     "one": "%1 char",
     "other": "%1 chars"
